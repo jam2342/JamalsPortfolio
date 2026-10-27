@@ -106,11 +106,12 @@ export function buildGraph() {
     ["V3.6", "The kit that ran the 2025 camp season, with the revision silkscreened on the chassis.", "img/eaglets/evolution/v3-6.jpg"],
     ["2025 breadboards", "The PCBs broke mid-season with camps booked across Texas. The team rebuilt on breadboards and kept teaching."],
     ["V4", "The first generation with a proper KiCad design and a schematic on file."],
-    ["V6", "Being prepared for testing and summer 2027 production. Not finished yet."],
+    ["V6", "The first generation I've led: designed around the camp's activities, reviewed before ordering, about $50 in parts. Not built yet."],
   ];
   kits.forEach(([v, b, img], i) => N("k" + i, "Kit " + v, ["robotics", "teaching"], 0, "Eaglets kit lineage", b, { sec: "eaglets--lineage", hero: img }));
   N("boards", "The summer the boards broke", ["teaching", "robotics"], 1, "Summer 2025", "The PCBs failed mid-season. The team improvised under a deadline, and the camps ran anyway.", { sec: "eaglets--failure" });
   N("registers", "Hide the registers, expose the logic", ["teaching"], 1, "Eaglets libraries", "Students don't write ultrasonic timing code, but they write the condition that decides what the robot does when something gets close.", { sec: "eaglets--software" });
+  N("v6review", "Three faults that passed every check", ["robotics"], 1, "V6 board, October 2026", "The board had zero KiCad errors. An independent review before ordering still found three power faults, including a regulator run past its operating limit.", { sec: "eaglets--v6" });
   N("turnover", "New leadership every year", ["teaching"], 1, "2026 to 27", "Eaglets turns over its whole leadership every year, so the real technical work is writing things down for the next officer team.", { sec: "eaglets--leading" });
 
   // ----- security -----
@@ -158,7 +159,7 @@ export function buildGraph() {
    ["frcmob", "ocr"], ["frcmob", "review"], ["frcmob", "vm"], ["v4", "holdout"], ["tracking", "ondevice"],
    ["predict", "ee"], ["review", "simulate"], ["review", "decision"], ["ocr", "avmac"], ["v4", "avmac"],
    ["ia", "frc5417"], ["ia", "tau"], ["ia", "linear"], ["frc5417", "pit"], ["frc5417", "fab"], ["frc5417", "impact"], ["frc5417", "tomball"],
-   ["frc5417", "tunisia"], ["eaglets", "tunisia"], ["eaglets", "boards"], ["eaglets", "registers"], ["eaglets", "turnover"],
+   ["frc5417", "tunisia"], ["eaglets", "tunisia"], ["eaglets", "boards"], ["eaglets", "registers"], ["eaglets", "turnover"], ["eaglets", "v6review"],
    ["eaglets", "icode"], ["icode", "usf"], ["icode", "crypto"], ["boards", "k4"], ["registers", "k2"],
    ["hardening", "cyberp"], ["hardening", "simulate"], ["hardening", "undo"], ["hardening", "accounts"], ["hardening", "e1753"],
    ["cyberp", "e1753"], ["crypto", "pico"], ["crypto", "planted"], ["crypto", "decision"], ["planted", "a14"], ["decision", "a14"],
