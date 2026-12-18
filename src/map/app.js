@@ -5,6 +5,9 @@
  * a node renders its content (content.json) into a card attached to it; links
  * between pages become jumps between nodes. Nothing here moves a point.
  */
+import { drawName, preparePhotos } from "./lettering.js";
+import { createField } from "./field.js";
+import { reveal, finishReveal } from "./reveal.js";
 import * as d3 from "d3";
 import { buildGraph } from "./data.js";
 import CONTENT_JSON from "./content.json";
@@ -22,11 +25,12 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
      for colour, mutual kNN in 384-D for the solid edges. Nothing here
      moves a point; hand-drawn links are a separate, dashed layer.
      ================================================================= */
-  const PALETTE = ["#cfe08a", "#38b7da", "#f2896b", "#86b2ff", "#e8485f", "#f2a7c3", "#e7c07c", "#dcdcdc", "#c9a27e", "#9fd6c2"];
-  const R = [2.6, 4, 6, 9];
+  const PALETTE = ["#77e7ed", "#b9a0ff", "#ffa273", "#87b8ff", "#ff829e", "#d7e999", "#e7c07c", "#dcdcdc", "#c9a27e", "#9fd6c2"];
+  const R = [2.6, 3.8, 5.5, 8];
   let CONTENT = null, ML = null, CL = [];
   let simEdges = [], authored = [], adj = new Map();
   const sats = new Map();
+  const similar = new Map();
   links.forEach((l) => { l.source = byId.get(l.source); l.target = byId.get(l.target); });
 
   function addSatellites() {
@@ -67,6 +71,11 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     });
     for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i].missing) { byId.delete(nodes[i].id); nodes.splice(i, 1); }
     simEdges = ML.edges.map(([a, b, c]) => ({ source: byId.get(a), target: byId.get(b), cos: c, sim: true })).filter((e) => e.source && e.target);
+    for (const node of nodes) similar.set(node, []);
+    for (const edge of [...simEdges].sort((a, b) => b.cos - a.cos)) {
+      similar.get(edge.source).push(edge.target);
+      similar.get(edge.target).push(edge.source);
+    }
     authored = links.filter((l) => l.source && l.target && byId.has(l.source.id) && byId.has(l.target.id));
     authored.forEach((l) => { l.reason = relOf(l); l.label = l.reason || "Linked by hand"; });
     adj = new Map(nodes.map((n) => [n.id, new Set()]));
@@ -83,9 +92,11 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   let hover = null, hoverLink = null, open = null, focusCluster = null, showAuthored = false, ready = false;
   let check = null;   // node whose projection is being checked
   let kbd = false;    // the visitor is moving with the keyboard: show direction badges
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reduce = motion.matches;
+  let paused = false;
   const narrow = () => W <= 720;
-  const anims = [];
+  let signal = null;
   let raf = 0;
 
   function screenNN(n, k = 5) {
@@ -103,31 +114,40 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   function lit(n) {
     const f = open || hover;
     if (check && f === check) { const c = checkSets(check); return n === f || c.both.includes(n) || c.meaningOnly.includes(n) || c.screenOnly.includes(n); }
+    if (hover && !open && similar.get(hover).length) return n === hover || similar.get(hover).includes(n);
     if (f) return n === f || adj.get(f.id).has(n.id);
     if (focusCluster !== null) return n.cluster === focusCluster;
     return true;
   }
-  const authoredVisible = (l) => showAuthored || (open || hover) && (l.source === (open || hover) || l.target === (open || hover));
+  function authoredVisible(l) {
+    const f = open || (hover && !similar.get(hover).length ? hover : null);
+    return showAuthored || (f && (l.source === f || l.target === f));
+  }
 
+  const field = createField($("field"));
+  let plot;
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    field.resize(W, H);
     draw();
   }
 
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#06070a"; ctx.fillRect(0, 0, W, H);
-    let step = 26 * t.k; while (step < 14) step *= 2;
-    const ox = ((t.x % step) + step) % step, oy = ((t.y % step) + step) % step;
-    ctx.fillStyle = "#1b2a52";
-    for (let x = ox; x < W; x += step) for (let y = oy; y < H; y += step) ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+    ctx.clearRect(0, 0, W, H);
     if (!ready) {
       ctx.fillStyle = "#6f7889"; ctx.font = "13px 'Schibsted Grotesk', sans-serif"; ctx.textAlign = "center";
       ctx.fillText("Plotting…", W / 2, H / 2); ctx.textAlign = "start"; return;
     }
 
+    ctx.save();
+    if (plot && $("card").hidden) {
+      ctx.beginPath();
+      ctx.rect(plot.left, plot.top, W - plot.left, plot.bottom - plot.top);
+      ctx.clip();
+    }
     const f = open || hover;
     const focus = f || focusCluster !== null;
     ctx.lineCap = "round";
@@ -141,7 +161,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     // similarity: solid, stronger for closer pairs
     simEdges.forEach((l) => {
       const touch = f && (l.source === f || l.target === f);
-      const base = 0.08 + 0.3 * Math.max(0, Math.min(1, (l.cos - 0.35) / 0.45));
+      const base = 0.18 + 0.42 * Math.max(0, Math.min(1, (l.cos - 0.35) / 0.45));
       const inCl = focusCluster !== null && l.source.cluster === focusCluster && l.target.cluster === focusCluster;
       const a = l === hoverLink ? 1 : touch ? 0.9 : f ? 0.03 : focusCluster !== null ? (inCl ? base + 0.15 : 0.03) : base;
       edge(l.source, l.target, a, l === hoverLink ? 2.4 : touch ? 1.6 : 0.8);
@@ -154,25 +174,51 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     });
     ctx.setLineDash([]);
 
-    const now = performance.now();
-    anims.forEach((a) => {
-      const p = Math.min(1, (now - a.t0) / a.dur), e = 1 - Math.pow(1 - p, 3);
-      a.paths.forEach(([from, to]) => {
-        const [x1, y1] = P(from), [x2, y2] = P(to);
-        ctx.fillStyle = rgba(to.color, 1 - p * 0.6);
-        ctx.beginPath(); ctx.arc(x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, 2.6, 0, Math.PI * 2); ctx.fill();
-      });
-      const [x, y] = P(a.ring);
-      ctx.strokeStyle = rgba(a.ring.color, 1 - p); ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(x, y, rad(a.ring) + 4 + p * 34, 0, Math.PI * 2); ctx.stroke();
-    });
+    const elapsed = signal ? performance.now() - signal.start : 0;
+    if (signal) {
+      const [x, y] = P(signal.source);
+      const progress = Math.min(1, elapsed / signal.duration);
+      ctx.save();
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = signal.source.color;
+      for (const [target, { from, delay }] of signal.paths) {
+        const p = (elapsed - delay) / signal.travel;
+        if (p < 0 || p >= 1) continue;
+        const [sx, sy] = P(from), [tx, ty] = P(target);
+        const tail = Math.max(0, p - .32);
+        const hx = sx + (tx - sx) * p, hy = sy + (ty - sy) * p;
+        const ax = sx + (tx - sx) * tail, ay = sy + (ty - sy) * tail;
+        const streak = ctx.createLinearGradient(ax, ay, hx, hy);
+        streak.addColorStop(0, rgba(target.color, 0));
+        streak.addColorStop(1, "#ffffff");
+        ctx.strokeStyle = streak;
+        ctx.lineWidth = signal.click ? 2.8 : 1.8;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(hx, hy); ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath(); ctx.arc(hx, hy, signal.click ? 3 : 2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = rgba(signal.source.color, 1 - progress);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y, rad(signal.source) + 3 + progress * (signal.click ? 48 : 20), 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
 
     nodes.forEach((n) => {
       const [x, y] = P(n), r = rad(n), on = lit(n);
-      ctx.globalAlpha = on ? 1 : 0.13;
+      const delay = signal?.paths.get(n)?.delay;
+      const arrival = delay === undefined ? Infinity : elapsed - delay - signal.travel;
+      const flash = Math.max(0, 1 - Math.abs(arrival) / 185);
+      ctx.globalAlpha = !on ? .13 + flash * .87 : delay !== undefined && arrival < -100 ? .48 : 1;
+      ctx.shadowColor = n.color;
+      ctx.shadowBlur = (n.size >= 3 ? 17 : 5) + 16 * flash;
       ctx.fillStyle = rgba(n.color, n.size >= 3 ? 0.95 : 0.82);
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      if (n.size >= 2 || n.sat) { ctx.strokeStyle = rgba("#ffffff", n.sat ? 0.32 : 0.55); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(x, y, r + flash * 2, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      if (n === f || flash > 0) {
+        ctx.fillStyle = rgba("#ffffff", n === f ? .95 : flash);
+        ctx.beginPath(); ctx.arc(x, y, r * .63, 0, Math.PI * 2); ctx.fill();
+      }
+      if (n.size >= 3) { ctx.strokeStyle = rgba(n.color, 0.66); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r + 2.5, 0, Math.PI * 2); ctx.stroke(); }
       if (n === open) { ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke(); }
       ctx.globalAlpha = 1;
     });
@@ -198,54 +244,36 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       });
       ctx.textAlign = "start";
     }
-    // labels never overlap and never run off-screen: cluster tags first, then nodes by priority
-    const taken = [];
+    const leftEdge = plot && $("card").hidden ? plot.left : 0;
+    const taken = nodes.filter((n) => n.size >= 3).map((n) => {
+      const [x, y] = P(n), r = rad(n) + 2;
+      return [x - r, y - r, x + r, y + r];
+    });
+    if (hover && !tag.hidden && !narrow()) {
+      const box = tag.getBoundingClientRect();
+      taken.push([box.left - 3, box.top - 3, box.right + 3, box.bottom + 3]);
+    }
     const free = (a, b, c, d) => !taken.some((r) => a < r[2] && c > r[0] && b < r[3] && d > r[1]);
-    // project names are reserved before cluster tags so a tag never hides one
-    const reserved = new Set();
-    if (!f) {
-      ctx.font = "500 13px 'Schibsted Grotesk', 'Helvetica Neue', Arial, sans-serif";
-      nodes.filter((n) => n.size >= 3 && (focusCluster === null || n.cluster === focusCluster)).forEach((n) => {
-        const [x, y] = P(n), w = ctx.measureText(n.title).width, tx = x + rad(n) + 7;
-        if (tx < 4 || tx + w > W - 4 || !free(tx - 2, y - 9, tx + w + 2, y + 9)) return;
-        taken.push([tx - 2, y - 9, tx + w + 2, y + 9]); reserved.add(n);
-      });
-    }
-    if (!f) {
-      ctx.font = "500 11px 'JetBrains Mono', ui-monospace, Menlo, monospace"; ctx.textBaseline = "middle";
-      CL.forEach((c) => {
-        // above the bulk of the cluster (15th percentile), not above its furthest outlier
-        const m = nodes.filter((n) => n.cluster === c.id);
-        const ys = m.map((n) => n.y).sort((a, b) => a - b);
-        const label = narrow() ? c.terms[0] : c.name;
-        const w = ctx.measureText(label).width + 12;
-        let x = d3.mean(m, (n) => n.x) * t.k + t.x;
-        x = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, x));
-        const y0 = d3.quantile(ys, 0.15) * t.k + t.y - 18;
-        const y = [0, -22, 22, -44, 44].map((d) => y0 + d).find((yy) => free(x - w / 2 - 2, yy - 11, x + w / 2 + 2, yy + 11));
-        if (y === undefined) return;
-        taken.push([x - w / 2 - 2, y - 11, x + w / 2 + 2, y + 11]);
-        ctx.globalAlpha = focusCluster !== null && focusCluster !== c.id ? 0.25 : 1;
-        ctx.fillStyle = "#2a62e8"; ctx.fillRect(x - w / 2, y - 9, w, 18);
-        ctx.fillStyle = "#f4f7ff"; ctx.textAlign = "center"; ctx.fillText(label, x, y + 0.5); ctx.textAlign = "start"; ctx.globalAlpha = 1;
-      });
-    }
     const cand = nodes.filter((n) => {
       if (focus && !lit(n)) return false;
+      if (!open && n === hover && !narrow()) return false;
       if (f) return true;
       return n.size >= 3 || (n.size === 2 && t.k > 1.3) || t.k > 2.2;
     }).sort((a, b) => (b === f) - (a === f) || b.size - a.size);
     ctx.textBaseline = "middle";
     cand.forEach((n) => {
       const [x, y] = P(n), r = rad(n);
-      ctx.font = (n.size >= 3 ? "500 13px " : "400 12px ") + "'Schibsted Grotesk', 'Helvetica Neue', Arial, sans-serif";
-      const w = ctx.measureText(n.title).width, tx = x + r + 7;
-      if (!reserved.has(n)) {
-        if (n !== f && (!free(tx - 2, y - 9, tx + w + 2, y + 9) || tx < 4 || tx + w > W - 4)) return;
-        taken.push([tx - 2, y - 9, tx + w + 2, y + 9]);
-      }
-      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(6,7,10,0.88)"; ctx.strokeText(n.title, tx, y);
-      ctx.fillStyle = n === open ? "#ffffff" : n.size >= 3 || n.sat ? "#eef1f6" : "#b7bfcc"; ctx.fillText(n.title, tx, y);
+      ctx.font = (narrow() ? "11px " : "12px ") + "Menlo, monospace";
+      const w = ctx.measureText(n.title).width;
+      const positions = [[x + r + 8, y], [x - r - 8 - w, y],
+        [x - w / 2, y - r - 14], [x - w / 2, y + r + 14]];
+      const pos = positions.find(([a, b]) => a > leftEdge + 4 && a + w < W - 4 &&
+        free(a - 3, b - 10, a + w + 3, b + 10));
+      if (!pos) return;
+      const [tx, ty] = pos;
+      taken.push([tx - 3, ty - 10, tx + w + 3, ty + 10]);
+      ctx.lineWidth = 4; ctx.strokeStyle = "rgba(6,7,10,0.88)"; ctx.strokeText(n.title, tx, ty);
+      ctx.fillStyle = n === open ? "#ffffff" : n.size >= 3 || n.sat ? "#eef1f6" : "#b7bfcc"; ctx.fillText(n.title, tx, ty);
     });
 
     if (open && !$("card").hidden) {
@@ -260,23 +288,41 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       ctx.stroke();
       ctx.fillStyle = open.color; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
     }
+    ctx.restore();
   }
   function tick() {
-    const now = performance.now();
-    for (let i = anims.length - 1; i >= 0; i--) if (now - anims[i].t0 >= anims[i].dur) anims.splice(i, 1);
+    raf = 0;
+    if (signal && performance.now() - signal.start >= signal.duration) signal = null;
     draw();
-    raf = anims.length ? requestAnimationFrame(tick) : 0;
+    if (signal) raf = requestAnimationFrame(tick);
   }
-  function pulse(n) {
+
+  function pulse(source, click = true) {
     if (reduce) return;
-    anims.push({ t0: performance.now(), dur: 900, ring: n, paths: [...adj.get(n.id)].map((id) => [n, byId.get(id)]) });
+    // Only the learned edges carry the pulse. Keep editorial links dashed.
+    const paths = new Map();
+    const travel = click ? 320 : 275;
+    let duration = travel + 190;
+    function send(from, start) {
+      similar.get(from).forEach((target, i) => {
+        if (target === source || paths.has(target)) return;
+        const delay = start + i * 48;
+        paths.set(target, { from, delay });
+        duration = Math.max(duration, delay + travel + 190);
+      });
+    }
+    send(source, 0);
+    if (click) {
+      for (const neighbor of similar.get(source)) send(neighbor, paths.get(neighbor).delay + travel);
+    }
+    signal = { source, click, paths, travel, start: performance.now(), duration };
     if (!raf) raf = requestAnimationFrame(tick);
   }
 
   /* =================================================================
      Camera
      ================================================================= */
-  const zoom = d3.zoom().scaleExtent([0.3, 6]).on("zoom", (e) => { t = e.transform; positionTag(); draw(); hideHint(); });
+  const zoom = d3.zoom().scaleExtent([0.15, 6]).on("zoom", (e) => { t = e.transform; positionTag(); draw(); });
   const sel = d3.select(canvas).call(zoom).on("dblclick.zoom", null);
   const go = (tr, ms) => (reduce || !ms ? sel : sel.transition().duration(ms).ease(d3.easeCubicInOut)).call(zoom.transform, tr);
   function cardBox() {
@@ -285,15 +331,20 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     return { x0: 16, x1: W - cw - 32, y0: 120, y1: H - 24 };
   }
   function fitBox(x0, x1, y0, y1, v, maxK, ms) {
-    const labelPad = narrow() ? 60 : 150;
-    const k = Math.max(0.3, Math.min(maxK, (v.x1 - v.x0 - labelPad) / Math.max(x1 - x0, 1), (v.y1 - v.y0) / Math.max(y1 - y0, 1)));
+    const labelPad = narrow() ? 24 : 72;
+    const k = Math.max(0.15, Math.min(maxK, (v.x1 - v.x0 - labelPad) / Math.max(x1 - x0, 1), (v.y1 - v.y0) / Math.max(y1 - y0, 1)));
     const cx = (v.x0 + v.x1 - labelPad) / 2, cy = (v.y0 + v.y1) / 2;
     go(d3.zoomIdentity.translate(cx, cy).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2), ms);
   }
   function fit(ms) {
-    // on phones the map starts below the intro, whatever height it wraps to
-    const introBottom = document.querySelector(".intro").getBoundingClientRect().bottom - $("app").getBoundingClientRect().top;
-    const v = { x0: 16, x1: W - 16, y0: narrow() ? introBottom + 40 : 36, y1: H - (narrow() ? 104 : 110) };
+    const intro = document.querySelector(".intro").getBoundingClientRect();
+    const top = document.querySelector(".mast").getBoundingClientRect().bottom;
+    const bottom = document.querySelector(".map-tools").getBoundingClientRect().top;
+    const v = card.hidden ? {
+      x0: narrow() ? 8 : intro.right + 16, x1: W - (narrow() ? 8 : 32),
+      y0: (narrow() ? intro.bottom : top) + 12, y1: bottom - 4
+    } : cardBox();
+    if (card.hidden) plot = { left: narrow() ? 0 : intro.right + 8, top: v.y0 - 10, bottom };
     fitBox(d3.min(nodes, (n) => n.x) - 30, d3.max(nodes, (n) => n.x) + 30, d3.min(nodes, (n) => n.y) - 40, d3.max(nodes, (n) => n.y) + 20, v, 1.8, ms);
   }
   function frameOn(n) {
@@ -307,12 +358,17 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
      Hover, edge reasons, clicks
      ================================================================= */
   const tag = $("hover-tag");
+  function outsidePlot(x, y) {
+    return plot && card.hidden && (x < plot.left || y < plot.top || y > plot.bottom);
+  }
   function pick(px, py, tol = 8) {
+    if (outsidePlot(px, py)) return null;
     let best = null, bd = Infinity;
     nodes.forEach((n) => { const [x, y] = P(n), d = Math.hypot(px - x, py - y); if (d < rad(n) + tol && d < bd) { bd = d; best = n; } });
     return best;
   }
   function pickLink(px, py) {
+    if (outsidePlot(px, py)) return null;
     let best = null, bd = 5;
     simEdges.concat(authored.filter(authoredVisible)).forEach((l) => {
       const [x1, y1] = P(l.source), [x2, y2] = P(l.target);
@@ -336,21 +392,35 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       tag.textContent = hoverLink.sim ? `Close in meaning · cosine similarity ${hoverLink.cos.toFixed(2)}` : hoverLink.label;
       tag.style.left = tagAt[0] + "px"; tag.style.top = tagAt[1] - 22 + "px"; tag.hidden = false;
     } else tag.hidden = true;
+    if (!tag.hidden && tag.getBoundingClientRect().right > W - 8) {
+      tag.style.left = W - tag.offsetWidth - 20 + "px";
+    }
   }
   canvas.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch" || !ready) return;
     const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
     const n = pick(px, py), l = n ? null : pickLink(px, py);
     tagAt = [px, py];
-    if (n !== hover || l !== hoverLink) { hover = n; hoverLink = l; canvas.classList.toggle("is-pointing", !!n); draw(); }
-    positionTag();
+    if (!open && n !== hover) {
+      if (n) pulse(n, false);
+      else signal = null;
+    }
+    if (n !== hover || l !== hoverLink) {
+      hover = n;
+      hoverLink = l;
+      canvas.classList.toggle("is-pointing", !!n);
+      positionTag();
+      draw();
+    } else if (hoverLink) positionTag();
   });
-  canvas.addEventListener("pointerleave", () => { hover = null; hoverLink = null; positionTag(); draw(); });
+  canvas.addEventListener("pointerleave", () => { if (!open) signal = null; hover = null; hoverLink = null; positionTag(); draw(); });
   sel.on("click", (e) => {
     if (!ready) return;
     const r = canvas.getBoundingClientRect();
     const n = pick(e.clientX - r.left, e.clientY - r.top, e.pointerType === "touch" ? 22 : 8);
-    if (n) openNode(n); else if (open) closeAll();
+    if (n) openNode(n);
+    else if (!card.hidden) closeAll();
+    else field.ripple(e.clientX, e.clientY);
   });
 
   /* =================================================================
@@ -479,7 +549,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
         <li><strong>Colour.</strong> ${esc(m.clusters.algorithm)} communities on the ${esc(m.clusters.graph)} graph in the original ${m.dims}-D space, not on the 2-D picture.</li>
         <li><strong>Solid lines.</strong> Mutual nearest neighbours (k = 5) by cosine similarity in ${m.dims}-D. Hover a line for its score.</li>
         <li><strong>Dashed lines.</strong> Links I drew myself: sections of a project, timelines, and connections I think matter. They aren't used for layout or colour.</li>
-        <li><strong>Cluster names.</strong> ${esc(m.naming)}. They are the words that set each cluster apart, not themes I chose.</li>
+        <li><strong>Cluster names.</strong> ${esc(m.naming)}. The index shows the words that set each cluster apart. I shortened them into topic labels for the map.</li>
         <li><strong>Coordinate tags.</strong> Hover a dot to see its UMAP coordinates.</li>
         <li><strong>Orientation.</strong> UMAP's rotation is arbitrary, so each update is turned to line up with the previous one (rotation and reflection only, which changes no distances). The map doesn't flip when a sentence changes.</li>
       </ul>
@@ -512,6 +582,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   const store = document.getElementById("legacy-store");
   function parkLegacy() { card.querySelectorAll("[data-legacy]").forEach((el) => store.append(el)); }
   $("expand").addEventListener("click", () => {
+    finishReveal();
     const full = !card.classList.contains("full");
     card.classList.toggle("full", full);
     $("expand").setAttribute("aria-expanded", String(full));
@@ -519,21 +590,34 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     if (open) frameOn(open);
     draw();
   });
+  let photos;
+  function updatePhotos() {
+    photos?.abort();
+    if (reduce || card.hidden || !matchMedia("(hover: hover)").matches) return;
+    photos = new AbortController();
+    preparePhotos(scroller, photos.signal);
+  }
   function showCard(html, color, wide) {
-    const was = !card.hidden;
+    finishReveal();
+    if (!$("list").hidden) closeList();
     parkLegacy();
     card.style.setProperty("--node", color);
     card.classList.toggle("wide", !!wide);
     scroller.innerHTML = html; scroller.scrollTop = 0;
     mountWidgets(scroller);
     card.hidden = false; $("app").classList.add("has-card");
-    if (!was) { card.classList.remove("opening"); void card.offsetWidth; card.classList.add("opening"); }
+    updatePhotos();
+    if (!reduce) {
+      const rect = card.getBoundingClientRect();
+      const [x, y] = open ? P(open) : [rect.left, rect.top];
+      reveal(rect, Math.max(0, Math.min(rect.width, x - rect.left)), Math.max(0, Math.min(rect.height, y - rect.top)));
+    }
   }
   function openNode(n, opts) {
     opts = opts || {};
     if (typeof n === "string") n = byId.get(n);
     if (!n || !ready) return;
-    hideHint();
+
     if (check && check !== n) check = null;
     open = n; hover = null; tag.hidden = true;
     $("crumbs").innerHTML = crumbs(n);
@@ -548,14 +632,17 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   function openMethod(opts) {
     opts = opts || {};
     if (!ready) return;
-    open = null; tour = -1; $("tourbar").hidden = true;
+    signal = null; open = null; tour = -1; $("tourbar").hidden = true;
     $("crumbs").innerHTML = crumbs(null);
-    showCard(methodHTML(), "#2a62e8", false);
+    showCard(methodHTML(), "#85e5ea", false);
     if (!opts.noHistory) { try { history.pushState({ id: "method" }, "", "#method"); } catch (e) {} }
     fit(650); draw();
   }
   function closeAll(opts) {
     opts = opts || {};
+    finishReveal();
+    photos?.abort();
+    signal = null;
     parkLegacy();
     open = null; card.hidden = true; $("app").classList.remove("has-card");
     tour = -1;
@@ -618,6 +705,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   document.addEventListener("keydown", (e) => {
     const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
     if (e.key === "Escape") {
+      finishReveal();
       if (!$("list").hidden) closeList();
       else if (open && open.sat) openNode(open.parent);
       else if (!card.hidden) closeAll();
@@ -851,19 +939,23 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   const keys = $("keys");
   function setCluster(c) {
     focusCluster = focusCluster === c ? null : c;
+    $("all").setAttribute("aria-pressed", String(focusCluster === null));
     keys.querySelectorAll("[data-c]").forEach((k) => k.setAttribute("aria-pressed", String(+k.dataset.c === focusCluster)));
     draw();
   }
   const STRIP = ["frcmob", "spot", "hardening", "crypto", "eaglets", "frc5417", "notetaker", "avmac", "ee", "ia", "pico", "about", "contact"];
   function buildStrip() {
+    $("stats").textContent = `${nodes.length} nodes · ${CL.length} clusters`;
     $("strip").innerHTML = STRIP.map((id) => byId.get(id)).filter(Boolean).map((n) =>
       `<button type="button" data-go="${n.id}"><span class="swatch" style="background:${n.color}"></span><span class="s-t">${esc(n.title)}</span></button>`).join("");
     $("strip").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) openNode(b.dataset.go); });
   }
   function buildKeys() {
-    keys.innerHTML = CL.map((c) => `<button type="button" class="tkey" data-c="${c.id}" aria-pressed="false" style="color:${c.color}"><span class="swatch" style="background:${c.color}"></span><span style="color:var(--ink)">${esc(c.name)}</span><span class="n">${c.size}</span></button>`).join("")
+    const topics = { team: "robotics", picoctf: "crypto", kit: "teaching", screen: "apps", framework: "security", constant: "math" };
+    keys.innerHTML = '<button type="button" class="tkey" id="all" aria-pressed="true">all</button>' + CL.map((c) => `<button type="button" class="tkey" data-c="${c.id}" aria-pressed="false" style="color:${c.color}"><span class="swatch" style="background:${c.color}"></span><span style="color:var(--ink)" title="${esc(c.name)}">${esc(topics[c.terms[0]] ?? c.terms[0])}</span><span class="n">${c.size}</span></button>`).join("")
       + `<button type="button" class="tkey toggle" id="authored" aria-pressed="false"><span class="dash"></span><span style="color:var(--ink)">Hand-drawn links</span></button>`;
     keys.addEventListener("click", (e) => {
+      if (e.target.closest("#all")) { setCluster(null); return; }
       const k = e.target.closest("[data-c]");
       if (k) { if (!card.hidden) closeAll({ stay: true }); setCluster(+k.dataset.c); return; }
       if (e.target.closest("#authored")) { showAuthored = !showAuthored; $("authored").setAttribute("aria-pressed", String(showAuthored)); draw(); }
@@ -916,27 +1008,78 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       const looseSats = nodes.filter((n) => n.cluster === c.id && n.sat);
       return `<div><h3><span class="swatch" style="background:${c.color}"></span>${esc(c.name)}</h3><ul>${items.map((n) => `<li><button type="button" data-go="${n.id}" class="${n.size >= 3 ? "hub" : ""}">${esc(n.title)}</button></li>`).join("")}${looseSats.map((s) => `<li><button type="button" data-go="${s.id}">${esc(s.parent.title)} › ${esc(s.title)}</button></li>`).join("")}</ul></div>`;
     }).join("");
-    $("list").hidden = false; $("close-list").focus();
+    $("list").hidden = false;
+    $("list").scrollTop = 0;
+    field.pause(true);
+    $("close-list").focus();
   }
-  function closeList() { $("list").hidden = true; $("open-list").focus(); }
-  $("open-list").addEventListener("click", openList);
+  function closeList() {
+    $("list").hidden = true;
+    field.pause(reduce);
+    $("open-list").focus();
+  }
+  function switchView(event, swap) {
+    if (reduce) return swap();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.detail ? event.clientX : rect.left + rect.width / 2;
+    const y = event.detail ? event.clientY : rect.top + rect.height / 2;
+    reveal($("app").getBoundingClientRect(), x, y, swap);
+  }
+  $("open-list").addEventListener("click", e => switchView(e, openList));
   $("skip-list").addEventListener("click", (e) => { e.preventDefault(); openList(); });
-  $("close-list").addEventListener("click", closeList);
-  $("list").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) { $("list").hidden = true; openNode(b.dataset.go); } });
+  $("close-list").addEventListener("click", e => switchView(e, closeList));
+  $("list").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) { closeList(); openNode(b.dataset.go); } });
   document.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => (b.dataset.open === "method" ? openMethod() : openNode(b.dataset.open))));
 
-  let hinted = false;
-  function hideHint() { if (hinted || !ready) return; hinted = true; $("hint").style.opacity = "0"; }
+  $("reset").onclick = () => fit(450);
+  for (const [id, factor] of [["minus", 0.75], ["plus", 4 / 3]]) {
+    $(id).onclick = () => {
+      const center = [(W + plot.left) / 2, (plot.top + plot.bottom) / 2];
+      (reduce ? sel : sel.transition().duration(240)).call(zoom.scaleBy, factor, center);
+    };
+  }
+  for (const link of document.querySelectorAll(".mast button, .mast a")) {
+    const label = link.textContent;
+    link.setAttribute("aria-label", label);
+    link.replaceChildren(...Array.from(label, (char, i) => {
+      const span = document.createElement("span");
+      span.className = "letter";
+      span.style.setProperty("--i", i);
+      span.textContent = char;
+      return span;
+    }));
+  }
+  function syncMotion() {
+    reduce = paused || motion.matches;
+    $("app").classList.toggle("still", reduce);
+    const control = $("motion");
+    control.title = paused ? "Resume motion" : "Pause motion";
+    control.setAttribute("aria-label", control.title);
+    control.textContent = paused ? "▶" : "Ⅱ";
+    signal = null;
+    finishReveal();
+    field.pause(reduce || !$("list").hidden);
+    updatePhotos();
+    if (reduce) {
+      sel.interrupt();
+      if (open) frameOn(open);
+    }
+    draw();
+  }
+  $("motion").onclick = () => { paused = !paused; syncMotion(); };
+  motion.addEventListener("change", syncMotion);
+  drawName($("ascii"));
 
   /* =================================================================
      Boot: draw the empty field, then plot once both files arrive.
      ================================================================= */
-  window.addEventListener("resize", () => { resize(); if (open) frameOn(open); else fit(0); });
+  window.addEventListener("resize", () => { finishReveal(); resize(); if (open) frameOn(open); else fit(0); });
   resize();
   CONTENT = CONTENT_JSON; ML = ML_JSON;
   addSatellites(); applyML(); buildIndex(); buildKeys(); buildStrip();
   ready = true;
+  syncMotion();
   fit(0);
   if (location.hash.length > 1) route({ noHistory: true, keepFocus: true });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawName($("ascii")); if (!open && card.hidden) fit(0); draw(); });
   draw();
