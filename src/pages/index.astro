@@ -49,7 +49,7 @@ function render(blocks) {
     }
   }).join("");
 }
-const ORDER = ["frcmob", "spot", "hardening", "crypto", "eaglets", "frc5417", "notetaker", "avmac", "ee", "ia", "pico", "cyberp", "smt", "icode", "usf", "tunisia", "about", "skills", "school"];
+const ORDER = ["frcmob", "spot", "touchline", "tellstrip", "hardening", "cyber19", "crypto", "eaglets", "frc5417", "notetaker", "avmac", "ee", "ecc", "ia", "pico", "cyberp", "smt", "icode", "usf", "tunisia", "about", "skills", "school"];
 const staticHTML = ORDER.map((id) => {
   const n = nodes.find((x) => x.id === id);
   const page = content[id];
@@ -124,7 +124,10 @@ const staticHTML = ORDER.map((id) => {
         </div>
       </main>
       <div class="map-tools">
-        <button type="button" data-open="method">How the ML map works ↗</button>
+        <span class="map-info">
+          <button type="button" data-open="method">How the ML map works ↗</button>
+          <span>Design inspired by <a href="https://pyseph.sh/blog" target="_blank" rel="noopener">Pyseph</a></span>
+        </span>
         <span id="stats"></span>
         <div>
           <button id="motion" aria-label="Pause motion" title="Pause motion">Ⅱ</button>
@@ -613,6 +616,10 @@ a { color: inherit; }
 .results { left: auto; right: 0; width: min(390px, 34vw); max-height: 34vh; bottom: calc(100% + 6px); top: auto; box-sizing: border-box; }
 .map-tools { bottom: 108px; z-index: 2; font-size: 12px; pointer-events: none; }
 .map-tools button { pointer-events: auto; }
+.map-info { display: grid; justify-items: start; gap: 5px; }
+.map-info span { font-size: .9em; color: var(--ink-3); }
+.map-info a { pointer-events: auto; text-underline-offset: 3px; }
+.map-info a:is(:hover, :focus-visible) { color: var(--tag); }
 #stats { margin-left: auto; margin-right: 22px; color: var(--ink-3); }
 .map-tools div { display: flex; border: 1px solid var(--line); }
 .map-tools div button { display: grid; place-items: center; font-size: 18px; background: var(--surface); width: 36px; height: 36px; }

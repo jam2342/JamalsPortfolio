@@ -9,6 +9,7 @@ import { drawName, preparePhotos } from "./lettering.js";
 import { createField } from "./field.js";
 import { reveal, finishReveal } from "./reveal.js";
 import * as d3 from "d3";
+import { mountActivities } from "./activities.js";
 import { buildGraph } from "./data.js";
 import CONTENT_JSON from "./content.json";
 import ML_JSON from "./ml.json";
@@ -605,6 +606,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     card.classList.toggle("wide", !!wide);
     scroller.innerHTML = html; scroller.scrollTop = 0;
     mountWidgets(scroller);
+    mountActivities(scroller, open?.id);
     card.hidden = false; $("app").classList.add("has-card");
     updatePhotos();
     if (!reduce) {
@@ -943,7 +945,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     keys.querySelectorAll("[data-c]").forEach((k) => k.setAttribute("aria-pressed", String(+k.dataset.c === focusCluster)));
     draw();
   }
-  const STRIP = ["frcmob", "spot", "hardening", "crypto", "eaglets", "frc5417", "notetaker", "avmac", "ee", "ia", "pico", "about", "contact"];
+  const STRIP = ["frcmob", "spot", "touchline", "tellstrip", "hardening", "cyber19", "crypto", "eaglets", "frc5417", "notetaker", "avmac", "ee", "ecc", "ia", "pico", "about", "contact"];
   function buildStrip() {
     $("stats").textContent = `${nodes.length} nodes · ${CL.length} clusters`;
     $("strip").innerHTML = STRIP.map((id) => byId.get(id)).filter(Boolean).map((n) =>
