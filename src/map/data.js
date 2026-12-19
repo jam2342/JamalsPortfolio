@@ -17,7 +17,7 @@ export function buildGraph() {
     teaching: { name: "Teaching",        color: "#f2896b", x: 300, y: 215 },
     security: { name: "Security",        color: "#38b7da", x: 880, y: 300 },
     math:     { name: "Math & research", color: "#e7c07c", x: 380, y: 570 },
-    tools:    { name: "Mac tools",       color: "#86b2ff", x: 790, y: 590 },
+    tools:    { name: "Software",       color: "#86b2ff", x: 790, y: 590 },
     me:       { name: "About me",        color: "#e9edf3", x: 600, y: 430 },
   };
   const nodes = [], links = [], byId = new Map();
@@ -29,7 +29,7 @@ export function buildGraph() {
 
   // ----- projects, pages and roles (hubs carry full page content) -----
   N("frcmob", "FRCMOB", ["vision", "robotics"], 3, "February 2026 to now", "", { page: true, hero: "img/frcmob/roboflow-detections-wide.png",
-    actions: [["Source on GitHub", "https://github.com/jam2342/FRCMOB"], ["Open the live app", "https://scouting-app-iryg.vercel.app/#/home"]] });
+    actions: [["Source on GitHub", "https://github.com/jam2342/FRCMOB"], ["Open the live app", "https://frcmob.com/"]] });
   N("spot", "Spot the robots", ["vision", "teaching"], 3, "Play it here",
     "A labeling game built from real training frames. Find every robot, then see which ones the original training labels boxed and which ones detector v4 finds. It's the fastest way to feel why recall stalled.", { widget: "spot", wide: true });
   N("frc5417", "FRC Team 5417", ["robotics"], 3, "August 2024 to now", "", { page: true, hero: "img/jamal-frc-pit.jpg" });
@@ -38,6 +38,12 @@ export function buildGraph() {
   N("crypto", "Practical Cryptography", ["teaching", "security"], 3, "2026", "", { page: true,
     actions: [["View the course on Udemy", "https://www.udemy.com/course/practical-cryptography-for-developers-and-qa-engineers/"]] });
   N("pico", "picoCTF 2026", ["security"], 3, "March 2026 · #68 worldwide", "", { widget: "ctf" });
+  N("cyber19", "CyberPatriot XIX", ["security"], 3, "2026–27 · All Service Division",
+    "Our team finished first in the All Service Division in Round 1, Round 2 and the State Round.");
+  N("touchline", "Touchline", ["tools", "math"], 3, "2026 · In development", "", { page: true });
+  N("tellstrip", "tellstrip", ["tools"], 3, "December 2026 · Python package", "", { page: true,
+    actions: [["View on PyPI", "https://pypi.org/project/tellstrip/"], ["Source on GitHub", "https://github.com/jam2342/tellstrip"]] });
+  N("ecc", "EC point order and Shor’s algorithm", ["math"], 2, "Independent mathematics study · 2026", "Research area: elliptic curve cryptography (ECC).");
   N("cyberp", "CyberPatriot XVIII", ["security"], 2, "January 2026 · National Semifinalist", "");
   N("ee", "Extended essay: solvable SDEs", ["math"], 3, "IB Extended Essay · started 2025", "", { page: true });
   N("ia", "Warm capacitors", ["math", "robotics"], 3, "IB Physics IA · submitted and graded", "", { page: true });
@@ -106,11 +112,12 @@ export function buildGraph() {
     ["V3.6", "The kit that ran the 2025 camp season, with the revision silkscreened on the chassis.", "img/eaglets/evolution/v3-6.jpg"],
     ["2025 breadboards", "The PCBs broke mid-season with camps booked across Texas. The team rebuilt on breadboards and kept teaching."],
     ["V4", "The first generation with a proper KiCad design and a schematic on file."],
-    ["V6", "Being prepared for testing and summer 2027 production. Not finished yet."],
+    ["V6", "The first generation I've led: designed around the camp's activities, reviewed before ordering, about $50 in parts. Not built yet."],
   ];
   kits.forEach(([v, b, img], i) => N("k" + i, "Kit " + v, ["robotics", "teaching"], 0, "Eaglets kit lineage", b, { sec: "eaglets--lineage", hero: img }));
   N("boards", "The summer the boards broke", ["teaching", "robotics"], 1, "Summer 2025", "The PCBs failed mid-season. The team improvised under a deadline, and the camps ran anyway.", { sec: "eaglets--failure" });
   N("registers", "Hide the registers, expose the logic", ["teaching"], 1, "Eaglets libraries", "Students don't write ultrasonic timing code, but they write the condition that decides what the robot does when something gets close.", { sec: "eaglets--software" });
+  N("v6review", "Three faults that passed every check", ["robotics"], 1, "V6 board, October 2026", "The board had zero KiCad errors. An independent review before ordering still found three power faults, including a regulator run past its operating limit.", { sec: "eaglets--v6" });
   N("turnover", "New leadership every year", ["teaching"], 1, "2026 to 27", "Eaglets turns over its whole leadership every year, so the real technical work is writing things down for the next officer team.", { sec: "eaglets--leading" });
 
   // ----- security -----
@@ -158,8 +165,9 @@ export function buildGraph() {
    ["frcmob", "ocr"], ["frcmob", "review"], ["frcmob", "vm"], ["v4", "holdout"], ["tracking", "ondevice"],
    ["predict", "ee"], ["review", "simulate"], ["review", "decision"], ["ocr", "avmac"], ["v4", "avmac"],
    ["ia", "frc5417"], ["ia", "tau"], ["ia", "linear"], ["frc5417", "pit"], ["frc5417", "fab"], ["frc5417", "impact"], ["frc5417", "tomball"],
-   ["frc5417", "tunisia"], ["eaglets", "tunisia"], ["eaglets", "boards"], ["eaglets", "registers"], ["eaglets", "turnover"],
+   ["frc5417", "tunisia"], ["eaglets", "tunisia"], ["eaglets", "boards"], ["eaglets", "registers"], ["eaglets", "turnover"], ["eaglets", "v6review"],
    ["eaglets", "icode"], ["icode", "usf"], ["icode", "crypto"], ["boards", "k4"], ["registers", "k2"],
+   ["cyber19", "cyberp"], ["hardening", "cyber19"], ["touchline", "predict"], ["tellstrip", "skills"], ["ecc", "ee"],
    ["hardening", "cyberp"], ["hardening", "simulate"], ["hardening", "undo"], ["hardening", "accounts"], ["hardening", "e1753"],
    ["cyberp", "e1753"], ["crypto", "pico"], ["crypto", "planted"], ["crypto", "decision"], ["planted", "a14"], ["decision", "a14"],
    ["pico", "p1"], ["crypto", "p1"], ["ee", "gbm"], ["ee", "ou"], ["ee", "cir"], ["ee", "sl"], ["ee", "qv"], ["ee", "smt"],
@@ -202,8 +210,8 @@ export function buildGraph() {
 
   // ----- question-led routes (drafts: Jamal to confirm the wording) -----
   const ROUTES = [
-    { id: "highlights", title: "The highlights", blurb: "Eleven stops across everything.",
-      stops: ["frcmob", "spot", "frcmob--predictions", "hardening", "crypto", "eaglets", "ee", "notetaker", "avmac", "about", "contact"].map((id) => [id, ""]) },
+    { id: "highlights", title: "The highlights", blurb: "Selected projects, research and competitions.",
+      stops: ["frcmob", "spot", "frcmob--predictions", "touchline", "tellstrip", "hardening", "cyber19", "crypto", "eaglets", "ee", "notetaker", "avmac", "about", "contact"].map((id) => [id, ""]) },
     { id: "changed", draft: true, title: "Where I changed my mind", blurb: "Five times the evidence said I was wrong, and what I did next.",
       stops: [
         ["ocr", "The first plan was to read team numbers off bumpers. The digits turned out to be a handful of pixels, so it went."],

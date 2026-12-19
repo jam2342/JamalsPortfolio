@@ -1,0 +1,67 @@
+.activity, .board-note {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.activity { display: grid; gap: 10px; min-width: 0; }
+.activity > b { font-size: 17px; letter-spacing: -.015em; }
+.activity small { display: block; color: var(--ink-2); font-size: 13px; }
+.activity .plays, .activity .ticks { display: flex; gap: 6px; }
+.activity button, .board-tour button {
+  min-height: 44px;
+  cursor: pointer;
+  padding: 7px;
+  background: var(--field);
+  border: 1px solid var(--ink-3);
+  border-radius: 6px;
+  font: 600 13px/1.3 var(--display);
+}
+.activity button { flex: 1; }
+.activity button:is(:hover,:focus-visible), .board-tour button[aria-pressed=true] {
+  color: var(--tag-ink);
+  background: var(--tag);
+  border-color: var(--tag);
+}
+.activity .ticks i { height: 4px; flex: 1; background: #384255; border-radius: 4px; }
+.activity i.hit { background: #cfe08a; }
+.activity i.miss { background: #f2896b; }
+.activity pre {
+  font: 13px/1.6 var(--mono);
+  margin: 6px 0 0;
+  background: var(--field);
+  padding: 12px;
+  color: var(--tag);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.activity svg { width: min(100%, 245px); margin: auto; font-family: var(--mono); color: var(--ink); }
+.activity svg g { transform-origin: 130px 130px; }
+@media (prefers-reduced-motion:no-preference) {
+  .activity svg g { transition: transform .25s ease-out; }
+}
+.activity .pitch {
+  display: grid; place-items: center; position: relative;
+  height: 104px; border: 1px solid #679982; border-radius: 5px;
+  background: linear-gradient(90deg,transparent 49.7%,#679982 49.7% 50.3%,transparent 50.3%),
+    repeating-linear-gradient(90deg,#123d30 0 10%,#164638 10% 20%);
+}
+.activity .pitch::before, .activity .pitch::after {
+  content: ""; position: absolute; width: 13%; height: 60%;
+  border: 1px solid #679982;
+}
+.activity .pitch::before { left: -1px; }
+.activity .pitch::after { right: -1px; }
+.activity .pitch i { position: absolute; width: 76px; height: 76px; border-radius: 50%; border: 1px solid #679982; }
+.activity .pitch strong { position: relative; font: bold 16px var(--mono); background: #071b14; padding: 7px 12px; border-radius: 4px; white-space: pre; }
+.board-tour { position: relative; }
+.board-tour img { display: block; box-sizing: border-box; }
+.board-tour button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 38px; min-height: 38px; border: 2px solid white;
+  border-radius: 50%; box-shadow: 0 1px 8px #000b; color: white;
+}
+.board-note b { color: var(--tag); }
