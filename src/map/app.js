@@ -115,7 +115,8 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     return { both: meaning.filter((m) => screen.includes(m)), meaningOnly: meaning.filter((m) => !screen.includes(m)), screenOnly: screen.filter((m) => !meaning.includes(m)) };
   }
   function rgba(hex, a) { const v = parseInt(hex.slice(1), 16); return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`; }
-  const P = (n) => [n.x * t.k + t.x, n.y * t.k + t.y];
+  // ax/ay are only set while the opening animation runs; n.x/n.y always hold the real layout.
+  const P = (n) => [(n.ax ?? n.x) * t.k + t.x, (n.ay ?? n.y) * t.k + t.y];
   const rad = (n) => n.r * Math.max(0.7, Math.min(t.k, 2.2));
   function lit(n) {
     const f = open || hover;
@@ -158,6 +159,8 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     const focus = f || focusCluster !== null;
     ctx.lineCap = "round";
     const edge = (a, b, alpha, width, dash) => {
+      alpha *= intro ? intro.edges : 1;
+      if (alpha <= 0.002) return;
       const [x1, y1] = P(a), [x2, y2] = P(b);
       if (a.color === b.color) ctx.strokeStyle = rgba(a.color, alpha);
       else { const g = ctx.createLinearGradient(x1, y1, x2, y2); g.addColorStop(0, rgba(a.color, alpha)); g.addColorStop(1, rgba(b.color, alpha)); ctx.strokeStyle = g; }
@@ -267,6 +270,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       return n.size >= 3 || (n.size === 2 && t.k > 1.3) || t.k > 2.2;
     }).sort((a, b) => (b === f) - (a === f) || b.size - a.size);
     ctx.textBaseline = "middle";
+    if (intro) ctx.globalAlpha = intro.labels;
     cand.forEach((n) => {
       const [x, y] = P(n), r = rad(n);
       ctx.font = (narrow() ? "11px " : "12px ") + "Menlo, monospace";
@@ -281,6 +285,14 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       ctx.lineWidth = 4; ctx.strokeStyle = "rgba(6,7,10,0.88)"; ctx.strokeText(n.title, tx, ty);
       ctx.fillStyle = n === open ? "#ffffff" : n.size >= 3 || n.sat ? "#eef1f6" : "#b7bfcc"; ctx.fillText(n.title, tx, ty);
     });
+    ctx.globalAlpha = 1;
+    if (intro && intro.hud > 0) {
+      const tools = document.querySelector(".map-tools").getBoundingClientRect(), ar = $("app").getBoundingClientRect();
+      ctx.font = "11px 'IBM Plex Mono', Menlo, monospace"; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+      ctx.globalAlpha = intro.hud; ctx.fillStyle = "#899bac";
+      ctx.fillText(intro.text, tools.right - ar.left, tools.top - ar.top - 14);
+      ctx.globalAlpha = 1; ctx.textAlign = "start";
+    }
 
     if (open && !$("card").hidden) {
       const [x, y] = P(open), r = rad(open);
@@ -323,6 +335,64 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     }
     signal = { source, click, paths, travel, start: performance.now(), duration };
     if (!raf) raf = requestAnimationFrame(tick);
+  }
+
+  /* =================================================================
+     Opening: replay the layout settling, the way the UMAP run that made
+     it did. Points start as noise, fall into place, take their cluster
+     colour as they converge, then the edges and labels fade in. Once per
+     session, skipped by any input, by deep links and by reduced motion.
+     ================================================================= */
+  let intro = null;
+  const EPOCHS = (ML_JSON.method && ML_JSON.method.umap && ML_JSON.method.umap.n_epochs) || 1000;
+  function mix(a, b, k) {
+    const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const [x, y] = [p(a), p(b)];
+    return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("");
+  }
+  const smooth = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+  function startIntro() {
+    let seen = false;
+    try { seen = sessionStorage.getItem("map-intro") === "1"; sessionStorage.setItem("map-intro", "1"); } catch (e) {}
+    if (seen || reduce || location.hash.length > 1) return;
+    const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
+    const cx = (d3.min(xs) + d3.max(xs)) / 2, cy = (d3.min(ys) + d3.max(ys)) / 2;
+    const sx = (d3.max(xs) - d3.min(xs)) * 0.32, sy = (d3.max(ys) - d3.min(ys)) * 0.32;
+    const rand = d3.randomLcg(42), gauss = d3.randomNormal.source(rand)(0, 1);
+    nodes.forEach((n) => {
+      n.intro = { x: cx + gauss() * sx, y: cy + gauss() * sy, lag: rand() * 320, span: 1050 + rand() * 500, phase: rand() * 6.28, color: n.color };
+    });
+    intro = { start: performance.now(), run: 1900, tail: 900, edges: 0, labels: 0, hud: 1, text: "" };
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach((ev) => window.addEventListener(ev, endIntro, { capture: true, passive: true }));
+    requestAnimationFrame(introTick);
+  }
+  function introTick(now) {
+    if (!intro) return;
+    const el = now - intro.start, g = Math.min(1, el / intro.run);
+    if (el >= intro.run + intro.tail) { endIntro(); return; }
+    const reach = (d3.max(nodes, (n) => n.x) - d3.min(nodes, (n) => n.x)) * 0.035;
+    let left = 0;
+    nodes.forEach((n) => {
+      const s = n.intro, p = Math.max(0, Math.min(1, (el - s.lag) / s.span));
+      const e = 1 - Math.pow(1 - p, 3), wob = reach * (1 - p) * (1 - p);
+      n.ax = s.x + (n.x - s.x) * e + wob * Math.sin(el / 90 + s.phase);
+      n.ay = s.y + (n.y - s.y) * e + wob * Math.cos(el / 110 + s.phase);
+      n.color = mix("#5d6878", s.color, smooth(0.45, 0.95, p));
+      left += 1 - e;
+    });
+    intro.edges = smooth(0.5, 0.95, g);
+    intro.labels = smooth(0.78, 1, g);
+    if (g < 1) intro.text = `fitting layout · epoch ${Math.round(EPOCHS * (1 - left / nodes.length))} / ${EPOCHS}`;
+    else { intro.text = `converged · ${nodes.length} nodes · ${CL.length} clusters`; intro.hud = 1 - smooth(0.35, 1, (el - intro.run) / intro.tail); }
+    draw();
+    requestAnimationFrame(introTick);
+  }
+  function endIntro() {
+    if (!intro) return;
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach((ev) => window.removeEventListener(ev, endIntro, { capture: true }));
+    nodes.forEach((n) => { if (n.intro) { n.color = n.intro.color; delete n.intro; } delete n.ax; delete n.ay; });
+    intro = null;
+    draw();
   }
 
   /* =================================================================
@@ -1077,6 +1147,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     field.pause(reduce || !$("list").hidden);
     updatePhotos();
     if (reduce) {
+      endIntro();
       sel.interrupt();
       if (open) frameOn(open);
     }
@@ -1098,5 +1169,6 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   syncMotion();
   fit(0);
   if (location.hash.length > 1) route({ noHistory: true, keepFocus: true });
+  startIntro();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawName($("ascii")); if (!open && card.hidden) fit(0); draw(); });
   draw();
