@@ -739,7 +739,7 @@ a { color: inherit; }
 .has-card .deck { right: auto; left: 16px; bottom: 16px; }
 .deck-top { display: flex; align-items: center; gap: 7px; height: 30px; padding-left: 10px; border-bottom: 1px solid var(--line); }
 .deck .swatch { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--zone); box-shadow: 0 0 8px var(--zone); transition: background-color .6s, box-shadow .6s; }
-#deck-zone { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+#deck-zone { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
 .deck-top button { flex: none; width: 30px; height: 30px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink-2); cursor: pointer; font: 13px var(--mono); }
 .deck-top button:is(:hover,:focus-visible) { color: var(--tag); }
 .deck-screen, .deck-screen iframe { display: block; width: 200px; height: 200px; background: #000; border: 0; }

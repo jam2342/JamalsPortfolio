@@ -62,7 +62,7 @@ export function createSound({ onLayout }) {
   function paint() {
     const song = SONGS[active || songFor(zone)];
     app.style.setProperty("--zone", color);
-    $("deck-zone").textContent = inAd ? "ad · song next" : zone === "home" ? "overview" : zone;
+    $("deck-zone").textContent = inAd ? "ad" : zone === "home" ? "overview" : zone;
     $("deck-title").textContent = song.title;
     $("deck-artist").textContent = inAd ? "plays after the ad" : song.artist;
     toggle.setAttribute("aria-pressed", String(on));
