@@ -130,12 +130,22 @@ const staticHTML = ORDER.map((id) => {
         </span>
         <span id="stats"></span>
         <div>
+          <button id="sound" type="button" aria-pressed="false" aria-label="Play music" title="Play music"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
           <button id="motion" aria-label="Pause motion" title="Pause motion">Ⅱ</button>
           <button id="minus" aria-label="Zoom out">−</button>
           <button id="reset" aria-label="Fit map"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M2 6V2H6M10 2H14V6M14 10V14H10M6 14H2V10"/></svg></button>
           <button id="plus" aria-label="Zoom in">+</button>
         </div>
       </div>
+      <aside class="deck" id="deck" aria-label="Music" hidden>
+        <div class="deck-top">
+          <span class="swatch" aria-hidden="true"></span><span id="deck-zone">overview</span>
+          <button id="deck-pause" type="button" aria-label="Pause" title="Pause">Ⅱ</button>
+          <button id="deck-close" type="button" aria-label="Stop music" title="Stop music">×</button>
+        </div>
+        <div class="deck-screen"><div id="deck-player"></div></div>
+        <p class="deck-song" aria-live="polite"><b id="deck-title"></b><span id="deck-artist"></span></p>
+      </aside>
       <nav class="keys" id="keys" aria-label="Clusters found in the content"></nav>
       <nav class="strip" id="strip" aria-label="Main projects"></nav>
       <div class="hover-tag" id="hover-tag" hidden></div>
@@ -590,7 +600,7 @@ a { color: inherit; }
 .static dt { color: var(--ink-3); }
 .static dd { margin: 0; }
 /* Portfolio masthead and map controls */
-#app { --gutter: 5vw; --head: clamp(66px, 10vh, 94px); }
+#app { --gutter: 5vw; --head: clamp(66px, 10vh, 94px); --tools-b: 108px; --zone: #e9edf3; }
 .mast, .map-tools, .keys { position: absolute; inset-inline: var(--gutter); display: flex; align-items: center; justify-content: space-between; }
 .mast { top: 0; height: var(--head); border-bottom: 1px solid var(--line); z-index: 2; }
 .mast h1 { margin: 0; font: italic 26px 'Instrument Serif', 'Times New Roman', serif; letter-spacing: -.04em; }
@@ -614,7 +624,7 @@ a { color: inherit; }
 .intro .btn, .search input, .tkey, .strip button { font: 12px var(--mono); border-radius: 0; height: 44px; padding-inline: 15px; }
 #tour::after { content: " →"; }
 .results { left: auto; right: 0; width: min(390px, 34vw); max-height: 34vh; bottom: calc(100% + 6px); top: auto; box-sizing: border-box; }
-.map-tools { bottom: 108px; z-index: 2; font-size: 12px; pointer-events: none; }
+.map-tools { bottom: var(--tools-b); z-index: 2; font-size: 12px; pointer-events: none; }
 .map-tools button { pointer-events: auto; }
 .map-info { display: grid; justify-items: start; gap: 5px; }
 .map-info span { font-size: .9em; color: var(--ink-3); }
@@ -651,7 +661,7 @@ a { color: inherit; }
   .intro p { max-width: none; font-size: 14px; line-height: 1.45; margin: 9px 0 14px; }
   .search input { font: 16px var(--display); padding-inline: 8px; }
   .results { width: 90vw; top: calc(100% + 4px); bottom: auto; }
-  .map-tools { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  #app { --tools-b: calc(74px + env(safe-area-inset-bottom)); }
   .strip button { min-height: 44px; }
   .strip { scroll-padding-left: 16px; }
 }
@@ -659,7 +669,7 @@ a { color: inherit; }
   #ascii { width: min(70%, 32vh); margin-bottom: 10px; }
   .intro p { margin: 10px 0; line-height: 1.4; }
   .intro h2 { font-size: clamp(24px, 5.5vh, 36px); }
-  .map-tools { bottom: 68px; }
+  #app { --tools-b: 68px; }
   .intro { top: 46%; }
   @media (max-width:720px) { .intro { top: 105px; } }
   .keys { height: 60px; }
@@ -706,6 +716,47 @@ a { color: inherit; }
   background-size: 13px 1px, 1px 13px; background-repeat: no-repeat; transition: color .4s;
 }
 .photo:is(:hover,:focus)::after { color: #abfbff; }
+/* Music: equalizer toggle and the now-playing deck */
+#sound { color: var(--ink-3); border-right: 1px solid var(--line); }
+#sound[aria-pressed=true] { color: var(--zone); }
+#sound .eq { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+#sound .eq i { width: 2px; height: 3px; background: currentColor; border-radius: 1px; transition: height .3s, box-shadow .2s; }
+#sound:is(:hover,:focus-visible) .eq i { box-shadow: 0 0 6px currentColor; }
+#app.sound-on #sound .eq i { height: 5px; }
+#app.sound-playing #sound .eq i { height: var(--h); animation: eq var(--d) ease-in-out infinite alternate; }
+#sound .eq i:nth-child(1) { --h: 7px; --d: .9s; }
+#sound .eq i:nth-child(2) { --h: 12px; --d: .7s; animation-delay: -.3s; }
+#sound .eq i:nth-child(3) { --h: 9px; --d: 1.1s; animation-delay: -.6s; }
+#sound .eq i:nth-child(4) { --h: 11px; --d: .8s; animation-delay: -.2s; }
+@keyframes eq { from { height: 3px; } }
+.deck {
+  position: absolute; z-index: 5; right: var(--gutter); bottom: calc(var(--tools-b) + 50px); width: 200px;
+  background: var(--surface); border: 1px solid var(--line); border-top: 2px solid var(--zone); border-radius: 3px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); font: 11px var(--mono); color: var(--ink-3);
+  animation: deck-in .35s ease-out both; transition: border-color .6s;
+}
+@keyframes deck-in { from { opacity: 0; transform: translateY(8px); } }
+.has-card .deck { right: auto; left: 16px; bottom: 16px; }
+.deck-top { display: flex; align-items: center; gap: 7px; height: 30px; padding-left: 10px; border-bottom: 1px solid var(--line); }
+.deck .swatch { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--zone); box-shadow: 0 0 8px var(--zone); transition: background-color .6s, box-shadow .6s; }
+#deck-zone { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+.deck-top button { flex: none; width: 30px; height: 30px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink-2); cursor: pointer; font: 13px var(--mono); }
+.deck-top button:is(:hover,:focus-visible) { color: var(--tag); }
+.deck-screen, #deck-player { display: block; width: 200px; height: 200px; background: #000; border: 0; }
+.deck-song { margin: 0; padding: 8px 10px 9px; display: grid; gap: 2px; }
+.deck-song b { font: italic 400 21px/1.05 'Instrument Serif', 'Times New Roman', serif; letter-spacing: -.02em; color: var(--ink); }
+@media (min-width: 721px) { #app.sound-on .card.wide { width: min(64rem, calc(100% - 264px)); } }
+@media (max-width: 720px) {
+  #app.sound-on { height: calc(100% - 218px - env(safe-area-inset-bottom, 0px)); }
+  .deck, .has-card .deck {
+    position: fixed; inset: auto 0 0 0; width: auto; display: grid; grid-template-columns: 200px 1fr; grid-template-rows: auto 1fr;
+    gap: 0 12px; padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); border-radius: 0; border-inline: 0; border-bottom: 0; box-shadow: none;
+  }
+  .deck-screen { grid-column: 1; grid-row: 1 / span 2; }
+  .deck-top { grid-column: 2; grid-row: 1; padding-left: 0; border: 1px solid var(--line); padding-left: 8px; }
+  .deck-song { grid-column: 2; grid-row: 2; align-self: end; padding: 0 0 2px; }
+  .deck-song b { font-size: 24px; }
+}
 #app.still *, #app.still *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #motion { display: none; } }
 @media (max-width: 380px) {

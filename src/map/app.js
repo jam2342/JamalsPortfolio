@@ -11,6 +11,7 @@ import { reveal, finishReveal } from "./reveal.js";
 import * as d3 from "d3";
 import { mountActivities } from "./activities.js";
 import { buildGraph } from "./data.js";
+import { createSound } from "./sound.js";
 import CONTENT_JSON from "./content.json";
 import ML_JSON from "./ml.json";
 
@@ -28,6 +29,10 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
      ================================================================= */
   const PALETTE = ["#77e7ed", "#b9a0ff", "#ffa273", "#87b8ff", "#ff829e", "#d7e999", "#e7c07c", "#dcdcdc", "#c9a27e", "#9fd6c2"];
   const R = [2.6, 3.8, 5.5, 8];
+  // Short names for the clusters, keyed by each cluster's top term. Also the music zones.
+  const ZONE_NAME = { team: "robotics", picoctf: "crypto", kit: "teaching", screen: "apps", framework: "security", constant: "math" };
+  const zoneOf = (c) => (CL[c] ? ZONE_NAME[CL[c].terms[0]] ?? CL[c].terms[0] : null);
+  let sound = null;
   let CONTENT = null, ML = null, CL = [];
   let simEdges = [], authored = [], adj = new Map();
   const sats = new Map();
@@ -328,12 +333,20 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   const go = (tr, ms) => (reduce || !ms ? sel : sel.transition().duration(ms).ease(d3.easeCubicInOut)).call(zoom.transform, tr);
   function cardBox() {
     if (narrow()) return { x0: 16, x1: W - 16, y0: 56, y1: card.classList.contains("full") ? 56 + 60 : H * 0.4 - 8 };
-    const cw = Math.min($("card").classList.contains("wide") ? 1024 : 464, W - 32);
+    const cw = $("card").offsetWidth || Math.min($("card").classList.contains("wide") ? 1024 : 464, W - 32);
     return { x0: 16, x1: W - cw - 32, y0: 120, y1: H - 24 };
   }
   function fitBox(x0, x1, y0, y1, v, maxK, ms) {
     const labelPad = narrow() ? 24 : 72;
-    const k = Math.max(0.15, Math.min(maxK, (v.x1 - v.x0 - labelPad) / Math.max(x1 - x0, 1), (v.y1 - v.y0) / Math.max(y1 - y0, 1)));
+    const scaleIn = (b) => Math.max(0.15, Math.min(maxK, (b.x1 - b.x0 - labelPad) / Math.max(x1 - x0, 1), (b.y1 - b.y0) / Math.max(y1 - y0, 1)));
+    // Keep the music deck off the plot: give up either a side strip or a bottom strip, whichever keeps the map bigger.
+    const d = !narrow() && sound && sound.visible ? $("deck").getBoundingClientRect() : null;
+    if (d && d.width && d.right > v.x0 && d.left < v.x1 && d.bottom > v.y0 && d.top < v.y1) {
+      const side = d.left > (v.x0 + v.x1) / 2 ? Object.assign({}, v, { x1: d.left - 12 }) : Object.assign({}, v, { x0: d.right + 12 });
+      const below = Object.assign({}, v, { y1: d.top - 8 });
+      v = scaleIn(below) > scaleIn(side) ? below : side;
+    }
+    const k = scaleIn(v);
     const cx = (v.x0 + v.x1 - labelPad) / 2, cy = (v.y0 + v.y1) / 2;
     go(d3.zoomIdentity.translate(cx, cy).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2), ms);
   }
@@ -622,6 +635,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
 
     if (check && check !== n) check = null;
     open = n; hover = null; tag.hidden = true;
+    sound?.setZone(zoneOf(n.cluster), n.color);
     $("crumbs").innerHTML = crumbs(n);
     showCard(cardHTML(n), n.color, n.wide);
     updateTourBar();
@@ -943,6 +957,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     focusCluster = focusCluster === c ? null : c;
     $("all").setAttribute("aria-pressed", String(focusCluster === null));
     keys.querySelectorAll("[data-c]").forEach((k) => k.setAttribute("aria-pressed", String(+k.dataset.c === focusCluster)));
+    if (focusCluster !== null) sound?.setZone(zoneOf(focusCluster), CL[focusCluster].color);
     draw();
   }
   const STRIP = ["frcmob", "spot", "touchline", "tellstrip", "hardening", "cyber19", "crypto", "eaglets", "frc5417", "notetaker", "avmac", "ee", "ecc", "ia", "pico", "about", "contact"];
@@ -953,8 +968,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     $("strip").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) openNode(b.dataset.go); });
   }
   function buildKeys() {
-    const topics = { team: "robotics", picoctf: "crypto", kit: "teaching", screen: "apps", framework: "security", constant: "math" };
-    keys.innerHTML = '<button type="button" class="tkey" id="all" aria-pressed="true">all</button>' + CL.map((c) => `<button type="button" class="tkey" data-c="${c.id}" aria-pressed="false" style="color:${c.color}"><span class="swatch" style="background:${c.color}"></span><span style="color:var(--ink)" title="${esc(c.name)}">${esc(topics[c.terms[0]] ?? c.terms[0])}</span><span class="n">${c.size}</span></button>`).join("")
+    keys.innerHTML = '<button type="button" class="tkey" id="all" aria-pressed="true">all</button>' + CL.map((c) => `<button type="button" class="tkey" data-c="${c.id}" aria-pressed="false" style="color:${c.color}"><span class="swatch" style="background:${c.color}"></span><span style="color:var(--ink)" title="${esc(c.name)}">${esc(zoneOf(c.id))}</span><span class="n">${c.size}</span></button>`).join("")
       + `<button type="button" class="tkey toggle" id="authored" aria-pressed="false"><span class="dash"></span><span style="color:var(--ink)">Hand-drawn links</span></button>`;
     keys.addEventListener("click", (e) => {
       if (e.target.closest("#all")) { setCluster(null); return; }
@@ -1080,6 +1094,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   CONTENT = CONTENT_JSON; ML = ML_JSON;
   addSatellites(); applyML(); buildIndex(); buildKeys(); buildStrip();
   ready = true;
+  sound = createSound({ onLayout: () => { finishReveal(); resize(); if (open) frameOn(open); else fit(650); } });
   syncMotion();
   fit(0);
   if (location.hash.length > 1) route({ noHistory: true, keepFocus: true });
