@@ -143,7 +143,7 @@ const staticHTML = ORDER.map((id) => {
           <button id="deck-pause" type="button" aria-label="Pause" title="Pause">Ⅱ</button>
           <button id="deck-close" type="button" aria-label="Stop music" title="Stop music">×</button>
         </div>
-        <div class="deck-screen"><div id="deck-player"></div></div>
+        <div class="deck-screen"></div>
         <p class="deck-song" aria-live="polite"><b id="deck-title"></b><span id="deck-artist"></span></p>
       </aside>
       <nav class="keys" id="keys" aria-label="Clusters found in the content"></nav>
@@ -742,7 +742,7 @@ a { color: inherit; }
 #deck-zone { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
 .deck-top button { flex: none; width: 30px; height: 30px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink-2); cursor: pointer; font: 13px var(--mono); }
 .deck-top button:is(:hover,:focus-visible) { color: var(--tag); }
-.deck-screen, #deck-player { display: block; width: 200px; height: 200px; background: #000; border: 0; }
+.deck-screen, .deck-screen iframe { display: block; width: 200px; height: 200px; background: #000; border: 0; }
 .deck-song { margin: 0; padding: 8px 10px 9px; display: grid; gap: 2px; }
 .deck-song b { font: italic 400 21px/1.05 'Instrument Serif', 'Times New Roman', serif; letter-spacing: -.02em; color: var(--ink); }
 @media (min-width: 721px) { #app.sound-on .card.wide { width: min(64rem, calc(100% - 264px)); } }
