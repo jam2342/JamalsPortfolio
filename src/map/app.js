@@ -101,7 +101,8 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let reduce = motion.matches;
   let paused = false;
-  const narrow = () => W <= 720;
+  let stacked = false;
+  const labels = [];
   let signal = null;
   let raf = 0;
 
@@ -136,6 +137,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = canvas.clientWidth; H = canvas.clientHeight;
+    stacked = getComputedStyle(canvas).getPropertyValue("--stacked").trim() === "1";
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     field.resize(W, H);
     draw();
@@ -253,19 +255,20 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       });
       ctx.textAlign = "start";
     }
+    labels.length = 0;
     const leftEdge = plot && $("card").hidden ? plot.left : 0;
     const taken = nodes.filter((n) => n.size >= 3).map((n) => {
       const [x, y] = P(n), r = rad(n) + 2;
       return [x - r, y - r, x + r, y + r];
     });
-    if (hover && !tag.hidden && !narrow()) {
+    if (hover && !tag.hidden && !stacked) {
       const box = tag.getBoundingClientRect();
       taken.push([box.left - 3, box.top - 3, box.right + 3, box.bottom + 3]);
     }
     const free = (a, b, c, d) => !taken.some((r) => a < r[2] && c > r[0] && b < r[3] && d > r[1]);
     const cand = nodes.filter((n) => {
       if (focus && !lit(n)) return false;
-      if (!open && n === hover && !narrow()) return false;
+      if (!open && n === hover && !stacked) return false;
       if (f) return true;
       return n.size >= 3 || (n.size === 2 && t.k > 1.3) || t.k > 2.2;
     }).sort((a, b) => (b === f) - (a === f) || b.size - a.size);
@@ -273,20 +276,22 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     if (intro) ctx.globalAlpha = intro.labels;
     cand.forEach((n) => {
       const [x, y] = P(n), r = rad(n);
-      ctx.font = (narrow() ? "11px " : "12px ") + "Menlo, monospace";
+      ctx.font = (stacked ? "11px " : "12px ") + "Menlo, monospace";
       const w = ctx.measureText(n.title).width;
       const positions = [[x + r + 8, y], [x - r - 8 - w, y],
         [x - w / 2, y - r - 14], [x - w / 2, y + r + 14]];
       const pos = positions.find(([a, b]) => a > leftEdge + 4 && a + w < W - 4 &&
+        (!plot || !card.hidden || (b >= plot.top + 9 && b <= plot.bottom - 9)) &&
         free(a - 3, b - 10, a + w + 3, b + 10));
       if (!pos) return;
       const [tx, ty] = pos;
+      labels.push({ node: n, x: tx, y: ty, width: w });
       taken.push([tx - 3, ty - 10, tx + w + 3, ty + 10]);
       ctx.lineWidth = 4; ctx.strokeStyle = "rgba(6,7,10,0.88)"; ctx.strokeText(n.title, tx, ty);
       ctx.fillStyle = n === open ? "#ffffff" : n.size >= 3 || n.sat ? "#eef1f6" : "#b7bfcc"; ctx.fillText(n.title, tx, ty);
     });
     ctx.globalAlpha = 1;
-    if (intro && intro.hud > 0) {
+    if (intro && intro.hud > 0 && H > 520 && !stacked) {
       const tools = document.querySelector(".map-tools").getBoundingClientRect(), ar = $("app").getBoundingClientRect();
       ctx.font = "11px 'IBM Plex Mono', Menlo, monospace"; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
       ctx.globalAlpha = intro.hud; ctx.fillStyle = "#899bac";
@@ -297,11 +302,11 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     if (open && !$("card").hidden) {
       const [x, y] = P(open), r = rad(open);
       const cr = $("card").getBoundingClientRect(), ar = $("app").getBoundingClientRect();
-      const cx = narrow() ? Math.min(Math.max(x, cr.left - ar.left + 30), cr.right - ar.left - 30) : cr.left - ar.left;
-      const cy = narrow() ? cr.top - ar.top : Math.min(Math.max(y, cr.top - ar.top + 30), cr.bottom - ar.top - 30);
+      const cx = stacked ? Math.min(Math.max(x, cr.left - ar.left + 30), cr.right - ar.left - 30) : cr.left - ar.left;
+      const cy = stacked ? cr.top - ar.top : Math.min(Math.max(y, cr.top - ar.top + 30), cr.bottom - ar.top - 30);
       ctx.strokeStyle = rgba(open.color, 0.9); ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(x + (narrow() ? 0 : r + 6), y + (narrow() ? r + 6 : 0));
-      if (narrow()) ctx.bezierCurveTo(x, (y + cy) / 2, cx, (y + cy) / 2, cx, cy);
+      ctx.beginPath(); ctx.moveTo(x + (stacked ? 0 : r + 6), y + (stacked ? r + 6 : 0));
+      if (stacked) ctx.bezierCurveTo(x, (y + cy) / 2, cx, (y + cy) / 2, cx, cy);
       else ctx.bezierCurveTo((x + cx) / 2, y, (x + cx) / 2, cy, cx, cy);
       ctx.stroke();
       ctx.fillStyle = open.color; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
@@ -402,15 +407,17 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   const sel = d3.select(canvas).call(zoom).on("dblclick.zoom", null);
   const go = (tr, ms) => (reduce || !ms ? sel : sel.transition().duration(ms).ease(d3.easeCubicInOut)).call(zoom.transform, tr);
   function cardBox() {
-    if (narrow()) return { x0: 16, x1: W - 16, y0: 56, y1: card.classList.contains("full") ? 56 + 60 : H * 0.4 - 8 };
-    const cw = $("card").offsetWidth || Math.min($("card").classList.contains("wide") ? 1024 : 464, W - 32);
-    return { x0: 16, x1: W - cw - 32, y0: 120, y1: H - 24 };
+    if (stacked) {
+      const top = document.querySelector(".mast").getBoundingClientRect().bottom;
+      return { x0: 16, x1: W - 16, y0: top + 8, y1: Math.max(top + 8, card.offsetTop - 12) };
+    }
+    return { x0: 16, x1: card.offsetLeft - 16, y0: Math.min(120, H * 0.2), y1: H - 24 };
   }
   function fitBox(x0, x1, y0, y1, v, maxK, ms) {
-    const labelPad = narrow() ? 24 : 72;
+    const labelPad = stacked ? 0 : 72;
     const scaleIn = (b) => Math.max(0.15, Math.min(maxK, (b.x1 - b.x0 - labelPad) / Math.max(x1 - x0, 1), (b.y1 - b.y0) / Math.max(y1 - y0, 1)));
     // Keep the music deck off the plot: give up either a side strip or a bottom strip, whichever keeps the map bigger.
-    const d = !narrow() && sound && sound.visible ? $("deck").getBoundingClientRect() : null;
+    const d = !stacked && sound && sound.visible ? $("deck").getBoundingClientRect() : null;
     if (d && d.width && d.right > v.x0 && d.left < v.x1 && d.bottom > v.y0 && d.top < v.y1) {
       const side = d.left > (v.x0 + v.x1) / 2 ? Object.assign({}, v, { x1: d.left - 12 }) : Object.assign({}, v, { x0: d.right + 12 });
       const below = Object.assign({}, v, { y1: d.top - 8 });
@@ -420,15 +427,23 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     const cx = (v.x0 + v.x1 - labelPad) / 2, cy = (v.y0 + v.y1) / 2;
     go(d3.zoomIdentity.translate(cx, cy).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2), ms);
   }
+  function fitAfterSearch() {
+    if (card.hidden) fit(0);
+  }
   function fit(ms) {
+    // The search overlay temporarily replaces the intro, including during rotation.
+    if (card.hidden && document.activeElement === q) {
+      q.addEventListener("blur", fitAfterSearch, { once: true });
+      return;
+    }
     const intro = document.querySelector(".intro").getBoundingClientRect();
     const top = document.querySelector(".mast").getBoundingClientRect().bottom;
     const bottom = document.querySelector(".map-tools").getBoundingClientRect().top;
     const v = card.hidden ? {
-      x0: narrow() ? 8 : intro.right + 16, x1: W - (narrow() ? 8 : 32),
-      y0: (narrow() ? intro.bottom : top) + 12, y1: bottom - 4
+      x0: stacked ? 8 : intro.right + 16, x1: W - (stacked ? 8 : 32),
+      y0: (stacked ? intro.bottom : top) + 12, y1: bottom - 4
     } : cardBox();
-    if (card.hidden) plot = { left: narrow() ? 0 : intro.right + 8, top: v.y0 - 10, bottom };
+    if (card.hidden) plot = { left: stacked ? 0 : intro.right + 8, top: v.y0 - 10, bottom };
     fitBox(d3.min(nodes, (n) => n.x) - 30, d3.max(nodes, (n) => n.x) + 30, d3.min(nodes, (n) => n.y) - 40, d3.max(nodes, (n) => n.y) + 20, v, 1.8, ms);
   }
   function frameOn(n) {
@@ -501,7 +516,10 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   sel.on("click", (e) => {
     if (!ready) return;
     const r = canvas.getBoundingClientRect();
-    const n = pick(e.clientX - r.left, e.clientY - r.top, e.pointerType === "touch" ? 22 : 8);
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    // A label can be closer to a neighbouring dot than to its own.
+    const label = labels.find(l => x >= l.x - 3 && x <= l.x + l.width + 3 && Math.abs(y - l.y) <= 10);
+    const n = label?.node ?? pick(x, y, e.pointerType === "touch" ? 22 : 8);
     if (n) openNode(n);
     else if (!card.hidden) closeAll();
     else field.ripple(e.clientX, e.clientY);
@@ -657,7 +675,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   function crumbs(n) {
     const parts = [`<button type="button" data-home>Map</button>`];
     if (n && n.sat) parts.push("/", `<button type="button" data-go="${n.parent.id}">${esc(n.parent.title)}</button>`);
-    parts.push("/", `<span class="here">${esc(n ? n.title : "How this map was made")}</span>`);
+    parts.push(`<span class="here">/ &nbsp;${esc(n ? n.title : "How this map was made")}</span>`);
     return parts.join(" ");
   }
   // The original interactive figures are real Astro components rendered once into
@@ -671,7 +689,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     card.classList.toggle("full", full);
     $("expand").setAttribute("aria-expanded", String(full));
     $("expand").textContent = full ? "Shrink" : "Expand";
-    if (open) frameOn(open);
+    if (open) frameOn(open); else fit(0);
     draw();
   });
   let photos;
@@ -835,7 +853,7 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
     const bar = $("tourbar");
     if (tour < 0 || !open || resolve(TOUR[tour]) !== open.id) { if (open && tour >= 0 && resolve(TOUR[tour]) !== open.id) tour = -1; bar.hidden = true; return; }
     bar.hidden = false;
-    $("t-step").textContent = `${ROUTE.title} · ${tour + 1} of ${TOUR.length}`;
+    $("t-step").innerHTML = `<span>${esc(ROUTE.title)} · </span>${tour + 1} of ${TOUR.length}`;
     const say = ROUTE.stops[tour][1];
     $("t-say").textContent = say; $("t-say").hidden = !say;
     $("t-prev").disabled = tour === 0;
@@ -1074,18 +1092,35 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
       const where = m.n.sat ? m.n.parent.title : CL[m.n.cluster].name;
       return `<li><button type="button" role="option" aria-selected="${i === active}" data-i="${i}"><span class="r-title"><span class="swatch" style="background:${m.n.color}"></span>${esc(m.title)}</span><span class="r-where">${esc(where)}</span>${snip ? `<span class="r-snip">${snip}</span>` : ""}</button></li>`;
     }).join("");
-    results.hidden = !matches.length;
+    if (!matches.length && s.length >= 2) results.innerHTML = '<li class="empty">No matches found.</li>';
+    results.hidden = s.length < 2;
+    results.scrollTop = 0;
   }
   function choose(i) { const m = matches[i]; if (!m) return; q.value = ""; results.hidden = true; openNode(m.n); }
   q.addEventListener("input", renderResults);
-  q.addEventListener("focus", renderResults);
+  function sizeResults() {
+    if (document.activeElement === q && window.visualViewport) {
+      results.style.setProperty("--visible-height", window.visualViewport.height + "px");
+    }
+  }
+  window.visualViewport?.addEventListener("resize", sizeResults);
+  q.addEventListener("focus", () => { sizeResults(); renderResults(); });
+  $("cancel-search").addEventListener("mousedown", e => e.preventDefault());
+  $("cancel-search").addEventListener("click", () => { q.value = ""; q.blur(); results.hidden = true; });
   q.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { q.blur(); return; }
     if (!matches.length) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length; results.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-selected", String(i === active))); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length;
+      const buttons = results.querySelectorAll("button");
+      buttons.forEach((b, i) => b.setAttribute("aria-selected", String(i === active)));
+      buttons[active].scrollIntoView({ block: "nearest" });
+    }
     if (e.key === "Enter") { e.preventDefault(); choose(active); }
   });
   results.addEventListener("mousedown", (e) => { const b = e.target.closest("[data-i]"); if (b) { e.preventDefault(); choose(+b.dataset.i); } });
-  q.addEventListener("blur", () => setTimeout(() => (results.hidden = true), 120));
+  q.addEventListener("blur", () => { results.hidden = true; });
 
   function openList() {
     if (!ready) return;
@@ -1160,7 +1195,14 @@ const RECEIPTS = ALL_RECEIPTS.filter((r) => r.verified);
   /* =================================================================
      Boot: draw the empty field, then plot once both files arrive.
      ================================================================= */
-  window.addEventListener("resize", () => { finishReveal(); resize(); if (open) frameOn(open); else fit(0); });
+  // WebKit can initialise the canvas at 300 × 150 before the page styles arrive.
+  new ResizeObserver(() => {
+    if (canvas.clientWidth === W && canvas.clientHeight === H) return;
+    finishReveal();
+    sel.interrupt();
+    resize();
+    if (open) frameOn(open); else fit(0);
+  }).observe(canvas);
   resize();
   CONTENT = CONTENT_JSON; ML = ML_JSON;
   addSatellites(); applyML(); buildIndex(); buildKeys(); buildStrip();

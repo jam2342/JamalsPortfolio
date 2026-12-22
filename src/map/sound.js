@@ -168,8 +168,8 @@ export function createSound({ onLayout }) {
   function start() {
     on = true;
     deck.hidden = false;
-    onLayout();
     activate(songFor(zone));
+    onLayout();
   }
 
   function stop() {
